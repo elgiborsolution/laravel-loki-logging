@@ -10,34 +10,87 @@ class L3Persister extends Command
     protected $signature = 'loki:persist';
     protected $description = 'Persist recent log messages to loki';
 
-    public function handle()
+    public function handle(): int
     {
-        $file = $file = storage_path(L3ServiceProvider::LOG_LOCATION);
-        if (!file_exists($file)) return;
-
-        $content = file_get_contents($file);
-        file_put_contents($file, '');
-
-        $messages = explode("\n", $content);
-        if (count($messages) === 0) return;
-
-        $http = Http::withBasicAuth(
-            config('l3.loki.username'),
-            config('l3.loki.password')
-        );
-        $path = config('l3.loki.server') . "/loki/api/v1/push";
-        foreach ($messages as $message) {
-            if ($message === "") continue;
-            $data = json_decode($message);
-            $resp = $http->post($path, [
-                'streams' => [[
-                    'stream' => $data->tags,
-                    'values' => [[
-                        strval($data->time * 1000),
-                        $data->message
-                    ]]
-                ]]
-            ]);
+        $file = storage_path(L3ServiceProvider::LOG_LOCATION);
+        if (! file_exists($file)) {
+            return self::SUCCESS;
         }
+
+        $fh = fopen($file, 'c+');
+        flock($fh, LOCK_EX);
+        $content = stream_get_contents($fh);
+        ftruncate($fh, 0);
+        flock($fh, LOCK_UN);
+        fclose($fh);
+
+        $streams = [];
+        foreach (explode("\n", $content) as $line) {
+            $data = json_decode($line, true);
+            if (! is_array($data) || ! isset($data['time'], $data['message'])) {
+                continue;
+            }
+            $tags = (array) ($data['tags'] ?? []);
+            ksort($tags);
+            $key = json_encode($tags);
+            $streams[$key] ??= ['stream' => (object) $tags, 'values' => []];
+            $streams[$key]['values'][] = [sprintf('%.0f', $data['time'] * 1000), (string) $data['message']];
+        }
+        if ($streams === []) {
+            return self::SUCCESS;
+        }
+
+        // one push per run (was one request per line), bounded so a slow Loki cannot hang the caller
+        $request = Http::timeout((int) config('l3.loki.timeout', 5))
+            ->connectTimeout((int) config('l3.loki.connect_timeout', 2));
+        if (filled(config('l3.loki.username'))) {
+            $request = $request->withBasicAuth((string) config('l3.loki.username'), (string) config('l3.loki.password'));
+        }
+
+        $retry = true;
+        try {
+            $response = $request->post(rtrim((string) config('l3.loki.server'), '/') . '/loki/api/v1/push', [
+                'streams' => array_values($streams),
+            ]);
+            $ok = $response->successful();
+            // 4xx (bad labels, too-old samples, auth) will fail again; only 429/5xx are worth retrying
+            $retry = ! $response->clientError() || $response->status() === 429;
+            $reason = 'HTTP ' . $response->status();
+        } catch (\Throwable $e) {
+            $ok = false;
+            $reason = class_basename($e); // no message: it can carry the URL/userinfo
+        }
+
+        if ($ok) {
+            return self::SUCCESS;
+        }
+        if (! $retry) {
+            $this->output?->writeln("<error>Loki rejected the batch ({$reason}); dropped.</error>");
+            return self::FAILURE;
+        }
+        $dropped = $this->rebuffer($file, $content);
+        $this->output?->writeln("<error>Loki push failed ({$reason}); lines kept for retry"
+            . ($dropped ? ", {$dropped} oldest dropped (buffer cap)" : '') . '.</error>');
+        return self::FAILURE;
+    }
+
+    /** Put the failed batch back in front of newer lines, capped at l3.buffer_max_lines; returns lines dropped. */
+    private function rebuffer(string $file, string $failed): int
+    {
+        $fh = fopen($file, 'c+');
+        flock($fh, LOCK_EX);
+        $lines = array_values(array_filter(
+            explode("\n", $failed . "\n" . stream_get_contents($fh)),
+            fn ($l) => $l !== ''
+        ));
+        $dropped = max(0, count($lines) - max(1, (int) config('l3.buffer_max_lines', 10000)));
+        $lines = array_slice($lines, $dropped);
+        ftruncate($fh, 0);
+        rewind($fh);
+        fwrite($fh, implode("\n", $lines) . "\n");
+        flock($fh, LOCK_UN);
+        fclose($fh);
+
+        return $dropped;
     }
 }
