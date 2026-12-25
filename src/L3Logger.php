@@ -2,6 +2,7 @@
 
 namespace ESolution\LaravelLokiLogging;
 
+use Monolog\Formatter\NormalizerFormatter;
 use Monolog\Handler\HandlerInterface;
 use Monolog\Level;
 use Monolog\LogRecord;
@@ -13,11 +14,13 @@ class L3Logger implements HandlerInterface
     private bool $hasError = false;
     private array $context;
     private string $format;
+    private array $labelKeys;
 
     public function __construct(string $format = '[{level_name}] {message}', array $context = [])
     {
         $this->format = config('l3.format') ?? $format;
         $this->context = config('l3.context') ?? $context;
+        $this->labelKeys = (array) config('l3.label_keys', []);
 
         $this->file = fopen(storage_path(L3ServiceProvider::LOG_LOCATION), 'a');
         register_shutdown_function([$this, 'flush']);
@@ -33,15 +36,27 @@ class L3Logger implements HandlerInterface
         $this->hasError = $this->hasError || $record->level->value >= Level::Error->value;
         $vars = ['level_name' => $record->level->getName(), 'message' => $record->message, 'channel' => $record->channel];
         $tags = [];
-        foreach (array_merge($record->context, $this->context) as $tag => $value) {
+        foreach ($this->context as $tag => $value) {
             if (is_string($value)) {
                 $tags[$tag] = $this->formatString($value, $vars);
             }
         }
+        // only allow-listed context keys become labels (cardinality); the rest goes into the line as JSON
+        $rest = $record->context;
+        foreach ($this->labelKeys as $key) {
+            if (isset($rest[$key]) && is_scalar($rest[$key])) {
+                $tags[$key] = (string) $rest[$key];
+                unset($rest[$key]);
+            }
+        }
+        $message = $this->formatString($this->format, $vars);
+        if ($rest !== []) {
+            $message .= ' ' . json_encode((new NormalizerFormatter())->normalizeValue($rest), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        }
         $line = json_encode([
             'time' => now()->getPreciseTimestamp(),
             'tags' => $tags,
-            'message' => $this->formatString($this->format, $vars),
+            'message' => $message,
         ]) . "\n";
 
         // lock so loki:persist cannot read+truncate in the middle of this write

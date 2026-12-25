@@ -44,8 +44,46 @@ class LokiLoggingTest extends TestCase
         Log::channel('loki')->info('Hello', ['who' => 'Loki', 'skip' => ['x']]);
 
         $line = json_decode(trim(file_get_contents($this->buffer())), true);
-        $this->assertSame('[INFO] Hello', $line['message']);
-        $this->assertSame(['who' => 'Loki', 'application' => 'testapp', 'type' => 'INFO'], $line['tags']);
+        $this->assertSame('[INFO] Hello {"who":"Loki","skip":["x"]}', $line['message']);
+        $this->assertSame(['application' => 'testapp', 'type' => 'INFO'], $line['tags']);
+    }
+
+    public function test_only_configured_context_keys_become_labels(): void
+    {
+        config(['l3.label_keys' => ['tenant']]);
+        Log::channel('loki')->info('Hi', ['tenant' => 'acme', 'user_id' => '42']);
+
+        $line = json_decode(trim(file_get_contents($this->buffer())), true);
+        $this->assertSame(['application' => 'testapp', 'type' => 'INFO', 'tenant' => 'acme'], $line['tags']);
+        $this->assertSame('[INFO] Hi {"user_id":"42"}', $line['message']);
+    }
+
+    public function test_client_error_drops_batch_instead_of_rebuffering(): void
+    {
+        Http::fake(['*' => Http::response('entry too far behind', 400)]);
+        Log::channel('loki')->info('rejected');
+
+        $this->assertSame(1, Artisan::call('loki:persist'));
+
+        $this->assertSame('', file_get_contents($this->buffer()));
+        $this->assertStringContainsString('dropped', Artisan::output());
+    }
+
+    public function test_rebuffer_is_capped_and_drops_oldest(): void
+    {
+        config(['l3.buffer_max_lines' => 2]);
+        Http::fake(['*' => Http::response('', 503)]);
+        foreach (['a1', 'a2', 'a3'] as $m) {
+            Log::channel('loki')->info($m);
+        }
+
+        Artisan::call('loki:persist');
+
+        $buf = file_get_contents($this->buffer());
+        $this->assertStringNotContainsString('a1', $buf);
+        $this->assertStringContainsString('a2', $buf);
+        $this->assertStringContainsString('a3', $buf);
+        $this->assertStringContainsString('1 oldest dropped', Artisan::output());
     }
 
     public function test_persist_sends_one_batched_push_with_timeouts_and_basic_auth(): void

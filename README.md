@@ -28,7 +28,9 @@ request (shutdown function).
 ## Configuration
 | Key | Env | Description | Default |
 |---|---|---|---|
-| `context` | `LOG_APP` | Labels added to every line. String values support `{level_name}`, `{message}`, `{channel}`. String values of the log context are added as labels too. | `application`: `LOG_APP` or `APP_NAME`, `type`: `{level_name}` |
+| `context` | `LOG_APP` | Static labels added to every line. String values support `{level_name}`, `{message}`, `{channel}`. | `application`: `LOG_APP` or `APP_NAME`, `type`: `{level_name}` |
+| `label_keys` | | Log-context keys promoted to labels (scalar values only). All other context is appended to the line as JSON. Keep these low-cardinality. | `[]` |
+| `buffer_max_lines` | `LOG_BUFFER_MAX_LINES` | Max buffered lines kept while Loki is unreachable; oldest dropped beyond this (the command reports the count). | `10000` |
 | `format` | `LOG_FORMAT` | Line format. | `[{level_name}] {message}` |
 | `loki.server` | `LOG_SERVER` | Loki base URL (`/loki/api/v1/push` is appended). | `https://logging.app` |
 | `loki.username` | `LOG_USERNAME` | Basic auth user; empty = no auth header. | `null` |
@@ -41,10 +43,11 @@ None. The package ships no HTTP routes.
 
 ## Security notes
 - The end-of-request push for ERROR logs runs synchronously, bounded by the timeouts above. Keep them small.
-- If the push fails, lines stay in the buffer for the next run and the command prints only the HTTP status or
-  exception class (no URL, no credentials). The handler never throws out of the request because Loki is down.
-- String values in the log context become Loki labels. Do not put secrets or high-cardinality values (ids, tokens)
-  in log context sent to this channel.
+- If the push fails with a connection error, 429 or 5xx, lines stay in the buffer (capped by `buffer_max_lines`) for
+  the next run. Other 4xx responses drop the batch, since a retry would fail again. The command prints only the HTTP
+  status or exception class (no URL, no credentials). The handler never throws out of the request because Loki is down.
+- Log context is written into the log line as JSON (only `label_keys` become labels). Do not put secrets in log
+  context sent to this channel.
 - Put credentials in `.env`, not in `LOG_SERVER` (avoid `https://user:pass@host`).
 
 ## Upgrading to 2.0
@@ -52,7 +55,9 @@ None. The package ships no HTTP routes.
 - If you published the old config to `config/l3config.php`, it was never read. Move it to `config/l3.php`
   (or re-publish) and review the values.
 - Basic auth is no longer sent when `LOG_USERNAME` is empty.
-- Optionally set `LOG_TIMEOUT` / `LOG_CONNECT_TIMEOUT`.
+- Log-context values are no longer labels by default: they are appended to the line as JSON. List keys you query by
+  label in `label_keys`.
+- Optionally set `LOG_TIMEOUT` / `LOG_CONNECT_TIMEOUT` / `LOG_BUFFER_MAX_LINES`.
 
 ## Testing
 `composer test`

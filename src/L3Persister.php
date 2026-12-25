@@ -47,24 +47,50 @@ class L3Persister extends Command
             $request = $request->withBasicAuth((string) config('l3.loki.username'), (string) config('l3.loki.password'));
         }
 
+        $retry = true;
         try {
             $response = $request->post(rtrim((string) config('l3.loki.server'), '/') . '/loki/api/v1/push', [
                 'streams' => array_values($streams),
             ]);
             $ok = $response->successful();
+            // 4xx (bad labels, too-old samples, auth) will fail again; only 429/5xx are worth retrying
+            $retry = ! $response->clientError() || $response->status() === 429;
             $reason = 'HTTP ' . $response->status();
         } catch (\Throwable $e) {
             $ok = false;
             $reason = class_basename($e); // no message: it can carry the URL/userinfo
         }
 
-        if (! $ok) {
-            // put the batch back so nothing is lost; the next run retries (push is idempotent in Loki)
-            file_put_contents($file, $content, FILE_APPEND | LOCK_EX);
-            $this->output?->writeln("<error>Loki push failed ({$reason}); lines kept for retry.</error>");
+        if ($ok) {
+            return self::SUCCESS;
+        }
+        if (! $retry) {
+            $this->output?->writeln("<error>Loki rejected the batch ({$reason}); dropped.</error>");
             return self::FAILURE;
         }
+        $dropped = $this->rebuffer($file, $content);
+        $this->output?->writeln("<error>Loki push failed ({$reason}); lines kept for retry"
+            . ($dropped ? ", {$dropped} oldest dropped (buffer cap)" : '') . '.</error>');
+        return self::FAILURE;
+    }
 
-        return self::SUCCESS;
+    /** Put the failed batch back in front of newer lines, capped at l3.buffer_max_lines; returns lines dropped. */
+    private function rebuffer(string $file, string $failed): int
+    {
+        $fh = fopen($file, 'c+');
+        flock($fh, LOCK_EX);
+        $lines = array_values(array_filter(
+            explode("\n", $failed . "\n" . stream_get_contents($fh)),
+            fn ($l) => $l !== ''
+        ));
+        $dropped = max(0, count($lines) - max(1, (int) config('l3.buffer_max_lines', 10000)));
+        $lines = array_slice($lines, $dropped);
+        ftruncate($fh, 0);
+        rewind($fh);
+        fwrite($fh, implode("\n", $lines) . "\n");
+        flock($fh, LOCK_UN);
+        fclose($fh);
+
+        return $dropped;
     }
 }
