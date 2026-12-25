@@ -9,5 +9,8 @@ return [
         'server' => env('LOG_SERVER', 'https://logging.app'),
         'username' => env('LOG_USERNAME', null),
         'password' => env('LOG_PASSWORD', null),
+        // seconds; keep small: an ERROR log pushes synchronously at the end of the request
+        'timeout' => env('LOG_TIMEOUT', 5),
+        'connect_timeout' => env('LOG_CONNECT_TIMEOUT', 2),
     ],
 ];
