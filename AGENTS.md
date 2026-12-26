@@ -25,6 +25,7 @@ php artisan vendor:publish --tag=loki-config   # optional; writes config/l3.php
   and at shutdown when the request logged level >= ERROR. `L3Logger::enabled(): bool` is true when `l3.loki.server` is set.
 - `ESolution\LaravelLokiLogging\L3Persister` — artisan command `loki:persist`: reads and truncates the buffer, groups lines
   by label set, sends one POST to `<server>/loki/api/v1/push`. Returns success / failure exit code.
+- `ESolution\LaravelLokiLogging\Testing\LokiFake` — test double for apps (see Testing in apps).
 - Constant `L3Logger::BACKOFF_KEY` = `l3:push-backoff` (cache key of the 60 s push backoff).
 
 Routes: none.
@@ -52,9 +53,37 @@ None. No webhooks or callbacks.
 
 ## Testing in apps
 
-No fake. Leave `l3.loki.server` empty in tests: the handler is then a no-op (nothing buffered or sent). To assert
-pushes, set `l3.loki.server` and use `Http::fake(['<server>/loki/api/v1/push' => Http::response()])`, then run
-`Artisan::call('loki:persist')` (pattern in `tests/LokiLoggingTest.php`).
+- `LokiFake::fake(array $overrides = []): static` — sets `l3.loki.server` to `https://loki.fake` if empty, `l3.batch_size` to 1
+  (every record pushed at once), applies `$overrides` as `l3.*` config, clears the buffer file and push backoff, and
+  stubs only `POST <server>/loki/api/v1/push` with `Http::fake` (composes with your own `Http::fake`; register a
+  catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first).
+- `->failNext(int|\Throwable $statusOrException = 503): static` — next push returns that status (429/5xx: lines
+  re-buffered; other 4xx: dropped) or throws.
+- `->assertLogged(string $level, ?callable $fn = null)`, `->assertNotLogged(string $level, ?callable $fn = null)` —
+  `$fn(string $message, array $context, array $entry): bool`; level is case-insensitive.
+- `->assertNothingPushed()` — no push attempted. `->logged(): array` — accepted lines as
+  `['level', 'message', 'context', 'labels', 'line', 'time']`.
+
+Your `logging.php` must still route the records to a channel using `L3Logger` (e.g. `LOG_CHANNEL=loki` or a stack).
+The real handler, buffer file and `loki:persist` run; only Loki is faked. Lines from a failed push count as logged
+only once a later push (e.g. `Artisan::call('loki:persist')`) is accepted.
+
+```php
+use ESolution\LaravelLokiLogging\Testing\LokiFake;
+
+public function test_failed_payment_is_logged_to_loki(): void
+{
+    $loki = LokiFake::fake();               // stubs <l3.loki.server>/loki/api/v1/push, batch_size 1
+
+    $this->postJson('/api/payments/123/fail')->assertOk();
+
+    $loki->assertLogged('error', fn ($message, $context) =>
+        $message === 'Payment failed' && $context['payment_id'] === 123);
+    $loki->assertNotLogged('critical');
+}
+```
+
+Without the fake, leave `l3.loki.server` empty in tests: the handler is then a no-op.
 
 ## Invariants (do not break)
 

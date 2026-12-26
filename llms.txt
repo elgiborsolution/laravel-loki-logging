@@ -4,6 +4,7 @@
 
 - Config key `l3`; publish tag `loki-config` (legacy `laravel-loki-logging`).
 - No routes, permissions, events or migrations.
+- Testing: `ESolution\LaravelLokiLogging\Testing\LokiFake::fake()` then `assertLogged('error', fn ($message, $context) => ...)`.
 
 ## Docs
 
