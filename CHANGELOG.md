@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-26
+
+### Changed
+- Config key renamed to `loki` (published file `config/loki.php`, tags `loki-config` and legacy
+  `laravel-loki-logging`). The package reads only the new key.
+
+### Deprecated
+- Config key `l3`: a published `config/l3.php` is still merged on top of `loki` at boot. Removed in the next
+  major. Runtime `config([...])` writes must use the new key. See README "Upgrading".
+
 ## [2.2.0] - 2026-12-26
 
 ### Added

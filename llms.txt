@@ -2,7 +2,7 @@
 
 > Laravel 12/13 Monolog handler (`L3Logger`) that buffers log records to `storage/logs/loki.log` and pushes them to Grafana Loki in one batched request via the `loki:persist` command, in-request every `batch_size` records, and at the end of a request that logged an ERROR. Disabled until `LOG_SERVER` is set; never throws; re-buffers on transient failures with a cap and a 60 s backoff.
 
-- Config key `l3`; publish tag `loki-config` (legacy `laravel-loki-logging`).
+- Config key `loki` (file `config/loki.php`); deprecated key `l3` (old published `config/l3.php`) is still merged on top at boot. Publish tag `loki-config` (legacy `laravel-loki-logging`).
 - No routes, permissions, events or migrations.
 
 ## Docs

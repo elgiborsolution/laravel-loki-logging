@@ -6,7 +6,7 @@ Monolog handler that buffers Laravel log records to a file and pushes them to Gr
 
 ```bash
 composer require elgibor-solution/laravel-loki-logging
-php artisan vendor:publish --tag=loki-config   # optional; writes config/l3.php
+php artisan vendor:publish --tag=loki-config   # optional; writes config/loki.php
 ```
 
 - Provider `ESolution\LaravelLokiLogging\L3ServiceProvider` is auto-discovered.
@@ -22,7 +22,7 @@ php artisan vendor:publish --tag=loki-config   # optional; writes config/l3.php
 
 - `ESolution\LaravelLokiLogging\L3Logger` — Monolog `HandlerInterface`. Appends one JSON line per record to
   `storage/logs/loki.log` (`L3ServiceProvider::LOG_LOCATION`). Pushes in-request when `batch_size` records are buffered,
-  and at shutdown when the request logged level >= ERROR. `L3Logger::enabled(): bool` is true when `l3.loki.server` is set.
+  and at shutdown when the request logged level >= ERROR. `L3Logger::enabled(): bool` is true when `loki.loki.server` is set.
 - `ESolution\LaravelLokiLogging\L3Persister` — artisan command `loki:persist`: reads and truncates the buffer, groups lines
   by label set, sends one POST to `<server>/loki/api/v1/push`. Returns success / failure exit code.
 - Constant `L3Logger::BACKOFF_KEY` = `l3:push-backoff` (cache key of the 60 s push backoff).
@@ -31,7 +31,8 @@ Routes: none.
 
 ## Config
 
-`config/l3.php` (config key `l3`, source `src/l3config.php`):
+`config/loki.php` (config key `loki`, source `src/l3config.php`). Deprecated: a published `config/l3.php`
+(key `l3`) is merged on top at boot until the next major; the package reads only `loki.*`.
 
 | Key | Meaning |
 |---|---|
@@ -52,8 +53,8 @@ None. No webhooks or callbacks.
 
 ## Testing in apps
 
-No fake. Leave `l3.loki.server` empty in tests: the handler is then a no-op (nothing buffered or sent). To assert
-pushes, set `l3.loki.server` and use `Http::fake(['<server>/loki/api/v1/push' => Http::response()])`, then run
+No fake. Leave `loki.loki.server` empty in tests: the handler is then a no-op (nothing buffered or sent). To assert
+pushes, set `loki.loki.server` and use `Http::fake(['<server>/loki/api/v1/push' => Http::response()])`, then run
 `Artisan::call('loki:persist')` (pattern in `tests/LokiLoggingTest.php`).
 
 ## Invariants (do not break)
@@ -78,5 +79,5 @@ pushes, set `l3.loki.server` and use `Http::fake(['<server>/loki/api/v1/push' =>
 
 ### Planned (next major)
 
-- Rename config file/key `l3` to `loki` (and `src/l3config.php` accordingly).
+- Stop reading the deprecated `l3` config key/file (and rename `src/l3config.php`).
 - Remove the legacy `laravel-loki-logging` publish tag.

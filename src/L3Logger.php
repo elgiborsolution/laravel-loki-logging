@@ -26,9 +26,9 @@ class L3Logger implements HandlerInterface
 
     public function __construct(string $format = '[{level_name}] {message}', array $context = [])
     {
-        $this->format = config('l3.format') ?? $format;
-        $this->context = config('l3.context') ?? $context;
-        $this->labelKeys = (array) config('l3.label_keys', []);
+        $this->format = config('loki.format') ?? $format;
+        $this->context = config('loki.context') ?? $context;
+        $this->labelKeys = (array) config('loki.label_keys', []);
 
         register_shutdown_function([$this, 'flush']);
     }
@@ -36,7 +36,7 @@ class L3Logger implements HandlerInterface
     /** No server configured = disabled: nothing is buffered or sent. */
     public static function enabled(): bool
     {
-        return filled(config('l3.loki.server'));
+        return filled(config('loki.loki.server'));
     }
 
     public function isHandling(LogRecord $record): bool
@@ -56,7 +56,7 @@ class L3Logger implements HandlerInterface
             error_log('loki-logging: could not buffer log record: ' . class_basename($e));
             return false;
         }
-        if ($ok && ! self::$inRequestPushDisabled && ++$this->pending >= max(1, (int) config('l3.batch_size', 100))) {
+        if ($ok && ! self::$inRequestPushDisabled && ++$this->pending >= max(1, (int) config('loki.batch_size', 100))) {
             $this->flush(true);
         }
         return $ok;

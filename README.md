@@ -12,7 +12,8 @@ request (shutdown function).
 
 ## Install
 1. `composer require elgibor-solution/laravel-loki-logging`
-2. Publish the configuration (optional): `php artisan vendor:publish --tag=loki-config` (writes `config/l3.php`).
+2. Publish the configuration (optional): `php artisan vendor:publish --tag=loki-config` (writes `config/loki.php`, config key `loki`;
+   an existing `config/l3.php` from older versions keeps working, see Upgrading).
    The old tag `laravel-loki-logging` still works but is deprecated and will be removed in the next major version.
 3. Add a channel in `config/logging.php`:
    ```php
@@ -53,6 +54,16 @@ None. The package ships no HTTP routes.
 - Log context is written into the log line as JSON (only `label_keys` become labels). Do not put secrets in log
   context sent to this channel.
 - Put credentials in `.env`, not in `LOG_SERVER` (avoid `https://user:pass@host`).
+
+## Upgrading to 2.3 (config key rename, non-breaking)
+- The config key is now `loki` (file `config/loki.php`), matching the `loki-config` publish tag. The old key `l3`
+  is deprecated and removed in the next major.
+- A published `config/l3.php` still works: at boot its values are merged on top of `loki`. To migrate, rename the
+  file to `config/loki.php` (contents unchanged).
+- The package reads only `loki.*`. Code that changes the config at runtime, after boot (e.g.
+  `config(['l3.loki.server' => null])` in tests), must use the new key: `config(['loki.loki.server' => null])`.
+- If your app already has an unrelated `config/loki.php` (another Loki package), its values now mix with this
+  package's defaults; keep this package's settings in `config/l3.php` until you resolve the clash.
 
 ## Upgrading to 2.1
 - `LOG_SERVER` no longer defaults to `https://logging.app`. If you relied on that default, set `LOG_SERVER`
