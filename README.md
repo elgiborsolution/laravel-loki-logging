@@ -3,7 +3,7 @@ _Logging to Loki for Laravel 12/13 (Monolog 3)_
 
 Fork of [rdemorais/laravel-loki-logging](https://github.com/rdemorais/laravel-loki-logging), itself a fork of
 [devcake-deventer/laravel-loki-logging](https://github.com/devcake-deventer/laravel-loki-logging) by Sven Mol.
-MIT licensed, see [LICENSE](LICENSE).
+Apache-2.0 licensed, see [LICENSE](LICENSE) (fork of an MIT-licensed upstream, see [NOTICE](NOTICE)).
 
 ## How it works
 Log records are appended to a buffer file (`storage/logs/loki.log`). The `loki:persist` command pushes the buffer to
@@ -87,9 +87,11 @@ public function test_failed_payment_is_logged_to_loki(): void
 ```
 
 - `LokiFake::fake(array $overrides = []): static` — sets `l3.loki.server` to `https://loki.fake` if empty, `l3.batch_size` to 1
-  (every record pushed at once), applies `$overrides` as `l3.*` config, clears the buffer file and push backoff, and
+  (every record pushed at once), applies `$overrides` as `l3.*` config, forgets resolved log channels (so overrides apply even after the
+  channel was used), clears the buffer file and push backoff, and
   stubs only `POST <server>/loki/api/v1/push` with `Http::fake` (composes with your own `Http::fake`; register a
-  catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first).
+  catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first). Throws `LogicException`
+  outside the `testing` environment, since it deletes the buffer file.
 - `->failNext(int|\Throwable $statusOrException = 503): static` — next push returns that status (429/5xx: lines
   re-buffered; other 4xx: dropped) or throws.
 - `->assertLogged(string $level, ?callable $fn = null)`, `->assertNotLogged(string $level, ?callable $fn = null)` —

@@ -54,9 +54,11 @@ None. No webhooks or callbacks.
 ## Testing in apps
 
 - `LokiFake::fake(array $overrides = []): static` — sets `l3.loki.server` to `https://loki.fake` if empty, `l3.batch_size` to 1
-  (every record pushed at once), applies `$overrides` as `l3.*` config, clears the buffer file and push backoff, and
+  (every record pushed at once), applies `$overrides` as `l3.*` config, forgets resolved log channels (so overrides apply even after the
+  channel was used), clears the buffer file and push backoff, and
   stubs only `POST <server>/loki/api/v1/push` with `Http::fake` (composes with your own `Http::fake`; register a
-  catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first).
+  catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first). Throws `LogicException`
+  outside the `testing` environment, since it deletes the buffer file.
 - `->failNext(int|\Throwable $statusOrException = 503): static` — next push returns that status (429/5xx: lines
   re-buffered; other 4xx: dropped) or throws.
 - `->assertLogged(string $level, ?callable $fn = null)`, `->assertNotLogged(string $level, ?callable $fn = null)` —

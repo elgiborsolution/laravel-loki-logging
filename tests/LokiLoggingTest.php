@@ -327,4 +327,32 @@ class LokiLoggingTest extends TestCase
         $loki->assertLogged('info', fn ($message) => $message === 'hello');
         $this->assertSame(LokiFake::SERVER, config('l3.loki.server'));
     }
+
+    public function test_fake_refuses_to_run_outside_tests_and_keeps_the_buffer(): void
+    {
+        Log::channel('loki')->info('precious');
+        $before = file_get_contents($this->buffer());
+        $this->app['env'] = 'production';
+
+        try {
+            LokiFake::fake();
+            $this->fail('LokiFake::fake() ran outside tests');
+        } catch (\LogicException) {
+        } finally {
+            $this->app['env'] = 'testing';
+        }
+
+        $this->assertSame($before, file_get_contents($this->buffer()));
+    }
+
+    public function test_fake_overrides_apply_to_an_already_resolved_channel(): void
+    {
+        Log::channel('loki')->info('before fake');
+
+        $loki = LokiFake::fake(['label_keys' => ['tenant']]);
+        Log::channel('loki')->info('after fake', ['tenant' => 'acme']);
+
+        $loki->assertLogged('info', fn ($message, $context, $entry) => $message === 'after fake'
+            && $context === [] && $entry['labels']['tenant'] === 'acme');
+    }
 }

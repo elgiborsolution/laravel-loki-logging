@@ -7,6 +7,7 @@ use ESolution\LaravelLokiLogging\L3ServiceProvider;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Assert as PHPUnit;
 
 /**
@@ -31,6 +32,9 @@ class LokiFake
      */
     public static function fake(array $overrides = []): static
     {
+        if (! app()->runningUnitTests() && ! app()->environment('testing')) {
+            throw new \LogicException('LokiFake can only be used in tests.');
+        }
         $fake = new static();
         if (blank(config('l3.loki.server'))) {
             config(['l3.loki.server' => self::SERVER]);
@@ -38,6 +42,11 @@ class LokiFake
         config(['l3.batch_size' => 1]);
         foreach ($overrides as $key => $value) {
             config(["l3.{$key}" => $value]);
+        }
+
+        // L3Logger reads config once when its channel resolves (and holds the buffer file open): re-resolve all channels
+        foreach (array_keys(Log::getChannels()) as $channel) {
+            Log::forgetChannel($channel);
         }
 
         // fresh state: no stale buffered lines or push backoff from earlier tests in this process
