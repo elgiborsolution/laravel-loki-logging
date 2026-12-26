@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.0] - 2026-12-26
+
+### Changed
+- **Behavior change:** `loki.server` (`LOG_SERVER`) no longer defaults to the external `https://logging.app`. Unset/empty = handler disabled (nothing buffered, nothing sent, `loki:persist` is a no-op). Set `LOG_SERVER` to keep shipping logs.
+- Default request timeout lowered to 3 s (`LOG_TIMEOUT`); connect timeout stays 2 s.
+
+### Added
+- `batch_size` (`LOG_BATCH_SIZE`, default 100): the handler pushes once this many records are buffered instead of only at the end of the request.
+
+### Fixed
+- The handler never throws: buffer-write and push failures are swallowed and reported via `error_log` (exception class / HTTP status only). The buffer file is opened lazily, so an unwritable `storage/logs` no longer breaks logger construction.
+
 ## [2.0.0] - 2026-12-25
 
 ### Changed
