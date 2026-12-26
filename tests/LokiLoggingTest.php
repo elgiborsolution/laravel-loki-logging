@@ -7,6 +7,7 @@ use ESolution\LaravelLokiLogging\L3ServiceProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
@@ -31,7 +32,31 @@ class LokiLoggingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        @unlink($this->buffer());
+        $this->clearBuffer();
+        (new \ReflectionProperty(L3Logger::class, 'inRequestPushDisabled'))->setValue(null, false);
+        if (! method_exists($this, 'expectErrorLog')) {
+            ini_set('error_log', tempnam(sys_get_temp_dir(), 'l3err'));
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        $this->clearBuffer();
+        parent::tearDown();
+    }
+
+    /** Newer PHPUnit points error_log at its own temp file per test (and needs expectErrorLog); older uses ours from setUp. */
+    private function errorLog(): string
+    {
+        if (method_exists($this, 'expectErrorLog')) {
+            $this->expectErrorLog();
+        }
+        return (string) @file_get_contents(ini_get('error_log'));
+    }
+
+    private function clearBuffer(): void
+    {
+        is_dir($this->buffer()) ? @rmdir($this->buffer()) : @unlink($this->buffer());
     }
 
     private function buffer(): string
@@ -108,7 +133,7 @@ class LokiLoggingTest extends TestCase
                 && count($streams) === 2
                 && count($streams[0]['values']) + count($streams[1]['values']) === 3;
         });
-        $this->assertSame(5, $options['timeout']);
+        $this->assertSame(3, $options['timeout']);
         $this->assertSame(2, $options['connect_timeout']);
         $this->assertSame('', file_get_contents($this->buffer()));
     }
@@ -146,6 +171,53 @@ class LokiLoggingTest extends TestCase
         $handler->flush(true);
 
         $this->assertStringContainsString('db down', file_get_contents($this->buffer()));
+        $err = $this->errorLog();
+        $this->assertStringContainsString('ConnectionException', $err);
+        $this->assertStringNotContainsString('s3cret-pass', $err);
+    }
+
+    public function test_default_server_is_unset_so_nothing_leaves_the_app(): void
+    {
+        $this->assertNull((require __DIR__ . '/../src/l3config.php')['loki']['server']);
+    }
+
+    public function test_handler_is_a_noop_until_a_server_is_configured(): void
+    {
+        config(['l3.loki.server' => null]);
+        Http::fake();
+
+        Log::channel('loki')->error('secret stuff');
+        (new L3Logger())->flush(true);
+
+        $this->assertFileDoesNotExist($this->buffer());
+        $this->assertSame(0, Artisan::call('loki:persist'));
+        Http::assertNothingSent();
+    }
+
+    public function test_flushes_in_batches_when_buffer_reaches_batch_size(): void
+    {
+        config(['l3.batch_size' => 2]);
+        Http::fake(['*' => Http::response('', 204)]);
+
+        Log::channel('loki')->info('one');
+        Http::assertNothingSent();
+        Log::channel('loki')->info('two');
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $r) => count($r['streams'][0]['values']) === 2);
+        $this->assertSame('', file_get_contents($this->buffer()));
+
+        Log::channel('loki')->info('three');
+        Http::assertSentCount(1);
+    }
+
+    public function test_logger_never_throws_when_buffer_is_unwritable(): void
+    {
+        mkdir($this->buffer()); // fopen on a directory fails
+
+        Log::channel('loki')->info('lost');
+
+        $this->assertStringContainsString('loki', $this->errorLog());
     }
 
     public function test_published_config_lands_where_it_is_read(): void
@@ -153,5 +225,45 @@ class LokiLoggingTest extends TestCase
         $paths = ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'laravel-loki-logging');
 
         $this->assertSame([config_path('l3.php')], array_values($paths));
+    }
+
+    public function test_failed_push_stops_further_in_request_and_shutdown_pushes(): void
+    {
+        config(['l3.batch_size' => 1]);
+        Http::fake(['*' => Http::response('', 503)]);
+
+        Log::channel('loki')->info('one');
+        Http::assertSentCount(1);
+
+        // further batches in this process: no HTTP
+        Log::channel('loki')->info('two');
+        Log::channel('loki')->error('three');
+        // shutdown-style push from another instance respects the cache backoff
+        $h = new L3Logger();
+        Log::channel('loki')->error('four');
+        $h->flush(true);
+        Http::assertSentCount(1);
+        $this->assertTrue(Cache::has(L3Logger::BACKOFF_KEY));
+
+        // backoff expired, new process: pushes resume
+        Cache::forget(L3Logger::BACKOFF_KEY);
+        (new \ReflectionProperty(L3Logger::class, 'inRequestPushDisabled'))->setValue(null, false);
+        Log::channel('loki')->info('five');
+        Http::assertSentCount(2);
+        $this->errorLog();
+    }
+
+    public function test_broken_cache_never_throws_from_logger(): void
+    {
+        config(['l3.batch_size' => 1]);
+        Cache::shouldReceive('has')->andThrow(new \RuntimeException('redis down'));
+        Cache::shouldReceive('put')->andThrow(new \RuntimeException('redis down'));
+        Http::fake(['*' => Http::response('', 503)]);
+
+        Log::channel('loki')->info('one');
+        Log::channel('loki')->info('two');
+
+        Http::assertSentCount(1); // process flag still stops the second push
+        $this->errorLog();
     }
 }

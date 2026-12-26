@@ -31,11 +31,12 @@ request (shutdown function).
 | `context` | `LOG_APP` | Static labels added to every line. String values support `{level_name}`, `{message}`, `{channel}`. | `application`: `LOG_APP` or `APP_NAME`, `type`: `{level_name}` |
 | `label_keys` | | Log-context keys promoted to labels (scalar values only). All other context is appended to the line as JSON. Keep these low-cardinality. | `[]` |
 | `buffer_max_lines` | `LOG_BUFFER_MAX_LINES` | Max buffered lines kept while Loki is unreachable; oldest dropped beyond this (the command reports the count). | `10000` |
+| `batch_size` | `LOG_BATCH_SIZE` | Push in-request once this many records are buffered (besides the end-of-request push after an ERROR). | `100` |
 | `format` | `LOG_FORMAT` | Line format. | `[{level_name}] {message}` |
-| `loki.server` | `LOG_SERVER` | Loki base URL (`/loki/api/v1/push` is appended). | `https://logging.app` |
+| `loki.server` | `LOG_SERVER` | Loki base URL (`/loki/api/v1/push` is appended). Empty = handler disabled: nothing is buffered or sent. | `null` |
 | `loki.username` | `LOG_USERNAME` | Basic auth user; empty = no auth header. | `null` |
 | `loki.password` | `LOG_PASSWORD` | Basic auth password. | `null` |
-| `loki.timeout` | `LOG_TIMEOUT` | Request timeout, seconds. | `5` |
+| `loki.timeout` | `LOG_TIMEOUT` | Request timeout, seconds. | `3` |
 | `loki.connect_timeout` | `LOG_CONNECT_TIMEOUT` | Connect timeout, seconds. | `2` |
 
 ## Routes and permissions
@@ -43,12 +44,19 @@ None. The package ships no HTTP routes.
 
 ## Security notes
 - The end-of-request push for ERROR logs runs synchronously, bounded by the timeouts above. Keep them small.
+  After a failed push, the handler stops in-request pushes for the rest of the process and backs off 60 s (cache key
+  `l3:push-backoff`) for all handler pushes; lines stay buffered for `loki:persist`.
 - If the push fails with a connection error, 429 or 5xx, lines stay in the buffer (capped by `buffer_max_lines`) for
   the next run. Other 4xx responses drop the batch, since a retry would fail again. The command prints only the HTTP
-  status or exception class (no URL, no credentials). The handler never throws out of the request because Loki is down.
+  status or exception class (no URL, no credentials). The handler never throws: buffer or push failures are swallowed and reported via PHP `error_log` (class name only).
 - Log context is written into the log line as JSON (only `label_keys` become labels). Do not put secrets in log
   context sent to this channel.
 - Put credentials in `.env`, not in `LOG_SERVER` (avoid `https://user:pass@host`).
+
+## Upgrading to 2.1
+- `LOG_SERVER` no longer defaults to `https://logging.app`. If you relied on that default, set `LOG_SERVER`
+  explicitly; until it is set the handler is a no-op.
+- Default `LOG_TIMEOUT` is now 3 s (was 5 s). New `LOG_BATCH_SIZE` (default 100) pushes during long requests/jobs.
 
 ## Upgrading to 2.0
 - Requires PHP 8.2+, Laravel 12 or 13, Monolog 3.

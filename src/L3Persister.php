@@ -13,7 +13,7 @@ class L3Persister extends Command
     public function handle(): int
     {
         $file = storage_path(L3ServiceProvider::LOG_LOCATION);
-        if (! file_exists($file)) {
+        if (! L3Logger::enabled() || ! file_exists($file)) {
             return self::SUCCESS;
         }
 
@@ -41,7 +41,7 @@ class L3Persister extends Command
         }
 
         // one push per run (was one request per line), bounded so a slow Loki cannot hang the caller
-        $request = Http::timeout((int) config('l3.loki.timeout', 5))
+        $request = Http::timeout((int) config('l3.loki.timeout', 3))
             ->connectTimeout((int) config('l3.loki.connect_timeout', 2));
         if (filled(config('l3.loki.username'))) {
             $request = $request->withBasicAuth((string) config('l3.loki.username'), (string) config('l3.loki.password'));
@@ -65,13 +65,19 @@ class L3Persister extends Command
             return self::SUCCESS;
         }
         if (! $retry) {
-            $this->output?->writeln("<error>Loki rejected the batch ({$reason}); dropped.</error>");
+            $this->report("Loki rejected the batch ({$reason}); dropped.");
             return self::FAILURE;
         }
         $dropped = $this->rebuffer($file, $content);
-        $this->output?->writeln("<error>Loki push failed ({$reason}); lines kept for retry"
-            . ($dropped ? ", {$dropped} oldest dropped (buffer cap)" : '') . '.</error>');
+        $this->report("Loki push failed ({$reason}); lines kept for retry"
+            . ($dropped ? ", {$dropped} oldest dropped (buffer cap)" : '') . '.');
         return self::FAILURE;
+    }
+
+    /** Console output when run as a command; error_log when called from the logger (no output, must not log into itself). */
+    private function report(string $message): void
+    {
+        $this->output ? $this->output->writeln("<error>{$message}</error>") : error_log("loki-logging: {$message}");
     }
 
     /** Put the failed batch back in front of newer lines, capped at l3.buffer_max_lines; returns lines dropped. */
