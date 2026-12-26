@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Assert as PHPUnit;
 
 /**
- * Test double for Loki: stubs `POST <l3.loki.server>/loki/api/v1/push` with Http::fake so the real handler,
+ * Test double for Loki: stubs `POST <loki.loki.server>/loki/api/v1/push` with Http::fake so the real handler,
  * buffer file and loki:persist code run, and records the lines Loki accepted.
  *
  * Only the push URL is stubbed; it composes with the app's own Http::fake calls.
@@ -27,7 +27,7 @@ class LokiFake
     private array $failures = [];
 
     /**
-     * @param  array<string,mixed>  $overrides  `l3.*` config values, e.g. ['batch_size' => 100, 'label_keys' => ['tenant']].
+     * @param  array<string,mixed>  $overrides  `loki.*` config values, e.g. ['batch_size' => 100, 'label_keys' => ['tenant']].
      *                                          Default batch_size 1: every record is pushed immediately.
      */
     public static function fake(array $overrides = []): static
@@ -36,12 +36,12 @@ class LokiFake
             throw new \LogicException('LokiFake can only be used in tests.');
         }
         $fake = new static();
-        if (blank(config('l3.loki.server'))) {
-            config(['l3.loki.server' => self::SERVER]);
+        if (blank(config('loki.loki.server'))) {
+            config(['loki.loki.server' => self::SERVER]);
         }
-        config(['l3.batch_size' => 1]);
+        config(['loki.batch_size' => 1]);
         foreach ($overrides as $key => $value) {
-            config(["l3.{$key}" => $value]);
+            config(["loki.{$key}" => $value]);
         }
 
         // L3Logger reads config once when its channel resolves (and holds the buffer file open): re-resolve all channels
@@ -57,7 +57,7 @@ class LokiFake
         } catch (\Throwable) {
         }
 
-        Http::fake([rtrim((string) config('l3.loki.server'), '/') . '/loki/api/v1/push' => fn (Request $r) => $fake->receive($r)]);
+        Http::fake([rtrim((string) config('loki.loki.server'), '/') . '/loki/api/v1/push' => fn (Request $r) => $fake->receive($r)]);
 
         return $fake;
     }

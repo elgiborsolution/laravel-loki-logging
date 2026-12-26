@@ -41,15 +41,15 @@ class L3Persister extends Command
         }
 
         // one push per run (was one request per line), bounded so a slow Loki cannot hang the caller
-        $request = Http::timeout((int) config('l3.loki.timeout', 3))
-            ->connectTimeout((int) config('l3.loki.connect_timeout', 2));
-        if (filled(config('l3.loki.username'))) {
-            $request = $request->withBasicAuth((string) config('l3.loki.username'), (string) config('l3.loki.password'));
+        $request = Http::timeout((int) config('loki.loki.timeout', 3))
+            ->connectTimeout((int) config('loki.loki.connect_timeout', 2));
+        if (filled(config('loki.loki.username'))) {
+            $request = $request->withBasicAuth((string) config('loki.loki.username'), (string) config('loki.loki.password'));
         }
 
         $retry = true;
         try {
-            $response = $request->post(rtrim((string) config('l3.loki.server'), '/') . '/loki/api/v1/push', [
+            $response = $request->post(rtrim((string) config('loki.loki.server'), '/') . '/loki/api/v1/push', [
                 'streams' => array_values($streams),
             ]);
             $ok = $response->successful();
@@ -80,7 +80,7 @@ class L3Persister extends Command
         $this->output ? $this->output->writeln("<error>{$message}</error>") : error_log("loki-logging: {$message}");
     }
 
-    /** Put the failed batch back in front of newer lines, capped at l3.buffer_max_lines; returns lines dropped. */
+    /** Put the failed batch back in front of newer lines, capped at loki.buffer_max_lines; returns lines dropped. */
     private function rebuffer(string $file, string $failed): int
     {
         $fh = fopen($file, 'c+');
@@ -89,7 +89,7 @@ class L3Persister extends Command
             explode("\n", $failed . "\n" . stream_get_contents($fh)),
             fn ($l) => $l !== ''
         ));
-        $dropped = max(0, count($lines) - max(1, (int) config('l3.buffer_max_lines', 10000)));
+        $dropped = max(0, count($lines) - max(1, (int) config('loki.buffer_max_lines', 10000)));
         $lines = array_slice($lines, $dropped);
         ftruncate($fh, 0);
         rewind($fh);

@@ -23,10 +23,10 @@ class LokiLoggingTest extends TestCase
 
     protected function defineEnvironment($app): void
     {
-        $app['config']->set('l3.loki.server', 'https://loki.test/');
-        $app['config']->set('l3.loki.username', 'loki-user');
-        $app['config']->set('l3.loki.password', 's3cret-pass');
-        $app['config']->set('l3.context', ['application' => 'testapp', 'type' => '{level_name}']);
+        $app['config']->set('loki.loki.server', 'https://loki.test/');
+        $app['config']->set('loki.loki.username', 'loki-user');
+        $app['config']->set('loki.loki.password', 's3cret-pass');
+        $app['config']->set('loki.context', ['application' => 'testapp', 'type' => '{level_name}']);
         $app['config']->set('logging.channels.loki', ['driver' => 'monolog', 'handler' => L3Logger::class]);
     }
 
@@ -76,7 +76,7 @@ class LokiLoggingTest extends TestCase
 
     public function test_only_configured_context_keys_become_labels(): void
     {
-        config(['l3.label_keys' => ['tenant']]);
+        config(['loki.label_keys' => ['tenant']]);
         Log::channel('loki')->info('Hi', ['tenant' => 'acme', 'user_id' => '42']);
 
         $line = json_decode(trim(file_get_contents($this->buffer())), true);
@@ -97,7 +97,7 @@ class LokiLoggingTest extends TestCase
 
     public function test_rebuffer_is_capped_and_drops_oldest(): void
     {
-        config(['l3.buffer_max_lines' => 2]);
+        config(['loki.buffer_max_lines' => 2]);
         Http::fake(['*' => Http::response('', 503)]);
         foreach (['a1', 'a2', 'a3'] as $m) {
             Log::channel('loki')->info($m);
@@ -141,7 +141,7 @@ class LokiLoggingTest extends TestCase
 
     public function test_no_basic_auth_header_when_username_empty(): void
     {
-        config(['l3.loki.username' => null]);
+        config(['loki.loki.username' => null]);
         Http::fake(['*' => Http::response('', 204)]);
         Log::channel('loki')->info('x');
 
@@ -179,12 +179,12 @@ class LokiLoggingTest extends TestCase
 
     public function test_default_server_is_unset_so_nothing_leaves_the_app(): void
     {
-        $this->assertNull((require __DIR__ . '/../src/l3config.php')['loki']['server']);
+        $this->assertNull((require __DIR__ . '/../config/loki.php')['loki']['server']);
     }
 
     public function test_handler_is_a_noop_until_a_server_is_configured(): void
     {
-        config(['l3.loki.server' => null]);
+        config(['loki.loki.server' => null]);
         Http::fake();
 
         Log::channel('loki')->error('secret stuff');
@@ -197,7 +197,7 @@ class LokiLoggingTest extends TestCase
 
     public function test_flushes_in_batches_when_buffer_reaches_batch_size(): void
     {
-        config(['l3.batch_size' => 2]);
+        config(['loki.batch_size' => 2]);
         Http::fake(['*' => Http::response('', 204)]);
 
         Log::channel('loki')->info('one');
@@ -225,14 +225,14 @@ class LokiLoggingTest extends TestCase
     {
         $paths = ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'loki-config');
 
-        $this->assertSame([config_path('l3.php')], array_values($paths));
-        // legacy tag kept as an alias until the next major
-        $this->assertSame($paths, ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'laravel-loki-logging'));
+        $this->assertSame([config_path('loki.php')], array_values($paths));
+        // legacy tag alias removed in 3.0
+        $this->assertSame([], ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'laravel-loki-logging'));
     }
 
     public function test_failed_push_stops_further_in_request_and_shutdown_pushes(): void
     {
-        config(['l3.batch_size' => 1]);
+        config(['loki.batch_size' => 1]);
         Http::fake(['*' => Http::response('', 503)]);
 
         Log::channel('loki')->info('one');
@@ -258,7 +258,7 @@ class LokiLoggingTest extends TestCase
 
     public function test_broken_cache_never_throws_from_logger(): void
     {
-        config(['l3.batch_size' => 1]);
+        config(['loki.batch_size' => 1]);
         Cache::shouldReceive('has')->andThrow(new \RuntimeException('redis down'));
         Cache::shouldReceive('put')->andThrow(new \RuntimeException('redis down'));
         Http::fake(['*' => Http::response('', 503)]);
@@ -317,7 +317,7 @@ class LokiLoggingTest extends TestCase
 
     public function test_fake_enables_handler_and_composes_with_app_http_fakes(): void
     {
-        config(['l3.loki.server' => null]);
+        config(['loki.loki.server' => null]);
         $loki = LokiFake::fake();
         Http::fake(['api.example.com/*' => Http::response(['ok' => true])]);
 
@@ -325,7 +325,7 @@ class LokiLoggingTest extends TestCase
         Log::channel('loki')->info('hello');
 
         $loki->assertLogged('info', fn ($message) => $message === 'hello');
-        $this->assertSame(LokiFake::SERVER, config('l3.loki.server'));
+        $this->assertSame(LokiFake::SERVER, config('loki.loki.server'));
     }
 
     public function test_fake_refuses_to_run_outside_tests_and_keeps_the_buffer(): void
