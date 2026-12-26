@@ -1,0 +1,7 @@
+laravel-loki-logging
+Copyright 2026 E-Solution
+
+This product is a fork of devcake-deventer/laravel-loki-logging,
+Copyright (c) 2022 devcake-deventer, licensed under the MIT License
+(see LICENSE-MIT-UPSTREAM). E-Solution's modifications are licensed under
+the Apache License, Version 2.0 (see LICENSE).
