@@ -1,0 +1,17 @@
+# elgibor-solution/laravel-loki-logging
+
+> Laravel 12/13 Monolog handler (`L3Logger`) that buffers log records to `storage/logs/loki.log` and pushes them to Grafana Loki in one batched request via the `loki:persist` command, in-request every `batch_size` records, and at the end of a request that logged an ERROR. Disabled until `LOG_SERVER` is set; never throws; re-buffers on transient failures with a cap and a 60 s backoff.
+
+- Config key `l3`; publish tag `loki-config` (legacy `laravel-loki-logging`).
+- No routes, permissions, events or migrations.
+
+## Docs
+
+- [README](https://github.com/elgiborsolution/laravel-loki-logging/blob/master/README.md): how it works, install, configuration, security notes, upgrading
+- [AGENTS.md](https://github.com/elgiborsolution/laravel-loki-logging/blob/master/AGENTS.md): API, config, invariants for developers and agents
+- [CHANGELOG](https://github.com/elgiborsolution/laravel-loki-logging/blob/master/CHANGELOG.md)
+- [Config file](https://github.com/elgiborsolution/laravel-loki-logging/blob/master/src/l3config.php)
+
+## Optional
+
+- [License](https://github.com/elgiborsolution/laravel-loki-logging/blob/master/LICENSE)

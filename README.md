@@ -12,7 +12,8 @@ request (shutdown function).
 
 ## Install
 1. `composer require elgibor-solution/laravel-loki-logging`
-2. Publish the configuration (optional): `php artisan vendor:publish --tag=laravel-loki-logging` (writes `config/l3.php`)
+2. Publish the configuration (optional): `php artisan vendor:publish --tag=loki-config` (writes `config/l3.php`).
+   The old tag `laravel-loki-logging` still works but is deprecated and will be removed in the next major version.
 3. Add a channel in `config/logging.php`:
    ```php
    'loki' => [

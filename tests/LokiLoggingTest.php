@@ -222,9 +222,11 @@ class LokiLoggingTest extends TestCase
 
     public function test_published_config_lands_where_it_is_read(): void
     {
-        $paths = ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'laravel-loki-logging');
+        $paths = ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'loki-config');
 
         $this->assertSame([config_path('l3.php')], array_values($paths));
+        // legacy tag kept as an alias until the next major
+        $this->assertSame($paths, ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'laravel-loki-logging'));
     }
 
     public function test_failed_push_stops_further_in_request_and_shutdown_pushes(): void
