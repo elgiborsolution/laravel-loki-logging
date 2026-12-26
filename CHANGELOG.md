@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.1] - 2026-12-26
+
+### Changed
+- License is Apache-2.0 everywhere: `composer.json` and the LICENSE file now agree. The upstream MIT notice is kept in `LICENSE-MIT-UPSTREAM` and `NOTICE`.
+
 ## [2.2.0] - 2026-12-26
 
 ### Added

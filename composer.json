@@ -2,7 +2,7 @@
     "name": "elgibor-solution/laravel-loki-logging",
     "description": "Logging to Loki for Laravel",
     "type": "library",
-    "license": "MIT",
+    "license": "Apache-2.0",
     "authors": [
         {
             "name": "Sven Mol",
