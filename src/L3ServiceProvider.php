@@ -12,7 +12,7 @@ class L3ServiceProvider extends ServiceProvider
     {
         $this->publishes([
             __DIR__ . '/l3config.php' => config_path('l3.php')
-        ], 'laravel-loki-logging');
+        ], ['loki-config', 'laravel-loki-logging']); // `laravel-loki-logging` tag: deprecated, removed next major
         $this->commands([
             L3Persister::class
         ]);

@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.0] - 2026-12-26
+
+### Added
+- Standard publish tag `loki-config` for the config file.
+- `AGENTS.md`, `CLAUDE.md` and `llms.txt` describing the package for developers and AI agents.
+
+### Deprecated
+- The `laravel-loki-logging` publish tag. It still works and will be removed in the next major version.
+
 ## [2.1.0] - 2026-12-26
 
 ### Changed
