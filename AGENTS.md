@@ -71,7 +71,7 @@ pushes, set `l3.loki.server` and use `Http::fake(['<server>/loki/api/v1/push' =>
 ## Working on this repo
 
 - Default branch `master`.
-- PHP via `~/work/tools/xphp`: `composer install`, `composer test` (PHPUnit + Orchestra Testbench). Tests in `tests/`.
+- `composer install`, `composer test` (PHPUnit + Orchestra Testbench). Tests in `tests/`.
 - `composer validate --strict`, `composer audit`.
 - CI (`.github/workflows/ci.yml`): PHP 8.3/Laravel 12, PHP 8.4/Laravel 13.
 - CHANGELOG.md (Keep a Changelog) entry per release; SemVer; git tags without prefix (`2.1.0`).
