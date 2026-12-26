@@ -2,6 +2,7 @@
 
 namespace ESolution\LaravelLokiLogging;
 
+use Illuminate\Support\Facades\Cache;
 use Monolog\Formatter\NormalizerFormatter;
 use Monolog\Handler\HandlerInterface;
 use Monolog\Level;
@@ -9,6 +10,12 @@ use Monolog\LogRecord;
 
 class L3Logger implements HandlerInterface
 {
+    public const BACKOFF_KEY = 'l3:push-backoff';
+    private const BACKOFF_SECONDS = 60;
+
+    /** Set after a failed push: no more mid-request pushes in this process (each would block up to the timeout). */
+    private static bool $inRequestPushDisabled = false;
+
     /** @var resource|null */
     private $file = null;
     private bool $hasError = false;
@@ -49,7 +56,7 @@ class L3Logger implements HandlerInterface
             error_log('loki-logging: could not buffer log record: ' . class_basename($e));
             return false;
         }
-        if ($ok && ++$this->pending >= max(1, (int) config('l3.batch_size', 100))) {
+        if ($ok && ! self::$inRequestPushDisabled && ++$this->pending >= max(1, (int) config('l3.batch_size', 100))) {
             $this->flush(true);
         }
         return $ok;
@@ -108,13 +115,37 @@ class L3Logger implements HandlerInterface
         $this->pending = 0;
         try {
             // enabled() inside the try: at shutdown the container may already be gone
-            if (self::enabled()) {
-                (new L3Persister())->handle();
+            if (! self::enabled() || self::backingOff()) {
+                return;
             }
+            $failed = (new L3Persister())->handle() !== L3Persister::SUCCESS;
         } catch (\Throwable $e) {
             // never break the request (or recurse into logging) because Loki is down;
             // unsent lines stay in the buffer file for the next loki:persist run
             error_log('loki-logging: push failed: ' . class_basename($e));
+            $failed = true;
+        }
+        if ($failed) {
+            self::backOff();
+        }
+    }
+
+    private static function backingOff(): bool
+    {
+        try {
+            return Cache::has(self::BACKOFF_KEY);
+        } catch (\Throwable) {
+            return false; // broken cache: fall back to the per-process flag only
+        }
+    }
+
+    private static function backOff(): void
+    {
+        self::$inRequestPushDisabled = true;
+        try {
+            Cache::put(self::BACKOFF_KEY, true, self::BACKOFF_SECONDS);
+        } catch (\Throwable $e) {
+            error_log('loki-logging: could not set push backoff: ' . class_basename($e));
         }
     }
 

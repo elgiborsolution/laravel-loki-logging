@@ -44,6 +44,8 @@ None. The package ships no HTTP routes.
 
 ## Security notes
 - The end-of-request push for ERROR logs runs synchronously, bounded by the timeouts above. Keep them small.
+  After a failed push, the handler stops in-request pushes for the rest of the process and backs off 60 s (cache key
+  `l3:push-backoff`) for all handler pushes; lines stay buffered for `loki:persist`.
 - If the push fails with a connection error, 429 or 5xx, lines stay in the buffer (capped by `buffer_max_lines`) for
   the next run. Other 4xx responses drop the batch, since a retry would fail again. The command prints only the HTTP
   status or exception class (no URL, no credentials). The handler never throws: buffer or push failures are swallowed and reported via PHP `error_log` (class name only).

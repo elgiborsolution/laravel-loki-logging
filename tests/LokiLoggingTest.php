@@ -7,6 +7,7 @@ use ESolution\LaravelLokiLogging\L3ServiceProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
@@ -32,6 +33,7 @@ class LokiLoggingTest extends TestCase
     {
         parent::setUp();
         $this->clearBuffer();
+        (new \ReflectionProperty(L3Logger::class, 'inRequestPushDisabled'))->setValue(null, false);
         if (! method_exists($this, 'expectErrorLog')) {
             ini_set('error_log', tempnam(sys_get_temp_dir(), 'l3err'));
         }
@@ -223,5 +225,45 @@ class LokiLoggingTest extends TestCase
         $paths = ServiceProvider::pathsToPublish(L3ServiceProvider::class, 'laravel-loki-logging');
 
         $this->assertSame([config_path('l3.php')], array_values($paths));
+    }
+
+    public function test_failed_push_stops_further_in_request_and_shutdown_pushes(): void
+    {
+        config(['l3.batch_size' => 1]);
+        Http::fake(['*' => Http::response('', 503)]);
+
+        Log::channel('loki')->info('one');
+        Http::assertSentCount(1);
+
+        // further batches in this process: no HTTP
+        Log::channel('loki')->info('two');
+        Log::channel('loki')->error('three');
+        // shutdown-style push from another instance respects the cache backoff
+        $h = new L3Logger();
+        Log::channel('loki')->error('four');
+        $h->flush(true);
+        Http::assertSentCount(1);
+        $this->assertTrue(Cache::has(L3Logger::BACKOFF_KEY));
+
+        // backoff expired, new process: pushes resume
+        Cache::forget(L3Logger::BACKOFF_KEY);
+        (new \ReflectionProperty(L3Logger::class, 'inRequestPushDisabled'))->setValue(null, false);
+        Log::channel('loki')->info('five');
+        Http::assertSentCount(2);
+        $this->errorLog();
+    }
+
+    public function test_broken_cache_never_throws_from_logger(): void
+    {
+        config(['l3.batch_size' => 1]);
+        Cache::shouldReceive('has')->andThrow(new \RuntimeException('redis down'));
+        Cache::shouldReceive('put')->andThrow(new \RuntimeException('redis down'));
+        Http::fake(['*' => Http::response('', 503)]);
+
+        Log::channel('loki')->info('one');
+        Log::channel('loki')->info('two');
+
+        Http::assertSentCount(1); // process flag still stops the second push
+        $this->errorLog();
     }
 }

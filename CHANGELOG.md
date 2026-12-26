@@ -12,6 +12,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - `batch_size` (`LOG_BATCH_SIZE`, default 100): the handler pushes once this many records are buffered instead of only at the end of the request.
 
 ### Fixed
+- After a failed push the handler stops pushing mid-request for the rest of the process and sets a 60 s cache backoff (`l3:push-backoff`) that in-request and end-of-request pushes respect, so a down Loki no longer stalls every batch. `loki:persist` ignores the backoff; a broken cache never throws.
 - The handler never throws: buffer-write and push failures are swallowed and reported via `error_log` (exception class / HTTP status only). The buffer file is opened lazily, so an unwritable `storage/logs` no longer breaks logger construction.
 
 ## [2.0.0] - 2026-12-25
