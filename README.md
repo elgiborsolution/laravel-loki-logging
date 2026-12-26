@@ -10,10 +10,12 @@ Log records are appended to a buffer file (`storage/logs/loki.log`). The `loki:p
 Loki in one request. When a request logs something at ERROR or above, the buffer is also pushed at the end of that
 request (shutdown function).
 
-## Install
+## Installation
+Requires PHP 8.3+, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.0 (installed as a dependency).
+
 1. `composer require elgibor-solution/laravel-loki-logging`
-2. Publish the configuration (optional): `php artisan vendor:publish --tag=loki-config` (writes `config/l3.php`).
-   The old tag `laravel-loki-logging` still works but is deprecated and will be removed in the next major version.
+2. `php artisan loki:install` publishes `config/loki.php` (tag `loki-config`; existing file kept unless `--force`)
+   and prints steps 3 to 5. Publishing is optional: without it the package defaults below apply.
 3. Add a channel in `config/logging.php`:
    ```php
    'loki' => [
@@ -27,6 +29,8 @@ request (shutdown function).
 6. `Log::info('Hello Loki!');`
 
 ## Configuration
+Config file `config/loki.php`, key `loki` (e.g. `config('loki.loki.server')`).
+
 | Key | Env | Description | Default |
 |---|---|---|---|
 | `context` | `LOG_APP` | Static labels added to every line. String values support `{level_name}`, `{message}`, `{channel}`. | `application`: `LOG_APP` or `APP_NAME`, `type`: `{level_name}` |
@@ -40,8 +44,14 @@ request (shutdown function).
 | `loki.timeout` | `LOG_TIMEOUT` | Request timeout, seconds. | `3` |
 | `loki.connect_timeout` | `LOG_CONNECT_TIMEOUT` | Connect timeout, seconds. | `2` |
 
-## Routes and permissions
-None. The package ships no HTTP routes.
+## Routes
+None. The package ships no HTTP routes, so `ELGIBOR_RESPONSE_ENVELOPE` does not apply.
+
+## Permissions
+None.
+
+## Events
+None.
 
 ## Security notes
 - The end-of-request push for ERROR logs runs synchronously, bounded by the timeouts above. Keep them small.
@@ -54,20 +64,6 @@ None. The package ships no HTTP routes.
   context sent to this channel.
 - Put credentials in `.env`, not in `LOG_SERVER` (avoid `https://user:pass@host`).
 
-## Upgrading to 2.1
-- `LOG_SERVER` no longer defaults to `https://logging.app`. If you relied on that default, set `LOG_SERVER`
-  explicitly; until it is set the handler is a no-op.
-- Default `LOG_TIMEOUT` is now 3 s (was 5 s). New `LOG_BATCH_SIZE` (default 100) pushes during long requests/jobs.
-
-## Upgrading to 2.0
-- Requires PHP 8.2+, Laravel 12 or 13, Monolog 3.
-- If you published the old config to `config/l3config.php`, it was never read. Move it to `config/l3.php`
-  (or re-publish) and review the values.
-- Basic auth is no longer sent when `LOG_USERNAME` is empty.
-- Log-context values are no longer labels by default: they are appended to the line as JSON. List keys you query by
-  label in `label_keys`.
-- Optionally set `LOG_TIMEOUT` / `LOG_CONNECT_TIMEOUT` / `LOG_BUFFER_MAX_LINES`.
-
 ## Testing
 In your app, `LokiFake` captures what the handler pushes to Loki (no network):
 
@@ -76,7 +72,7 @@ use ESolution\LaravelLokiLogging\Testing\LokiFake;
 
 public function test_failed_payment_is_logged_to_loki(): void
 {
-    $loki = LokiFake::fake();               // stubs <l3.loki.server>/loki/api/v1/push, batch_size 1
+    $loki = LokiFake::fake();               // stubs <loki.loki.server>/loki/api/v1/push, batch_size 1
 
     $this->postJson('/api/payments/123/fail')->assertOk();
 
@@ -86,8 +82,8 @@ public function test_failed_payment_is_logged_to_loki(): void
 }
 ```
 
-- `LokiFake::fake(array $overrides = []): static` — sets `l3.loki.server` to `https://loki.fake` if empty, `l3.batch_size` to 1
-  (every record pushed at once), applies `$overrides` as `l3.*` config, forgets resolved log channels (so overrides apply even after the
+- `LokiFake::fake(array $overrides = []): static` — sets `loki.loki.server` to `https://loki.fake` if empty, `loki.batch_size` to 1
+  (every record pushed at once), applies `$overrides` as `loki.*` config, forgets resolved log channels (so overrides apply even after the
   channel was used), clears the buffer file and push backoff, and
   stubs only `POST <server>/loki/api/v1/push` with `Http::fake` (composes with your own `Http::fake`; register a
   catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first). Throws `LogicException`
@@ -103,4 +99,11 @@ Your `logging.php` must still route the records to a channel using `L3Logger` (e
 The real handler, buffer file and `loki:persist` run; only Loki is faked. Lines from a failed push count as logged
 only once a later push (e.g. `Artisan::call('loki:persist')`) is accepted.
 
-This package: `composer test`.
+This package: `composer test`, `composer analyse` (PHPStan level 5). CI runs PHP 8.3 and 8.4 against Laravel 12 and
+13; PHPStan and the README lint run in the PHP 8.4 / Laravel 13 cell.
+
+## Upgrading
+3.0 renames the config file and key: `config/l3.php` → `config/loki.php`, `config('l3.*')` → `config('loki.*')`; a
+leftover `config/l3.php` fails loudly with `LegacyConfigException`. The `laravel-loki-logging` publish tag is
+removed (use `loki-config` or `php artisan loki:install`); PHP 8.3+. Class names, the `loki:persist` command, env
+vars and the buffer/backoff keys are unchanged. Step-by-step: [UPGRADE.md](UPGRADE.md).

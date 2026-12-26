@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.0.0] - 2026-12-26
+
+### Breaking
+See [UPGRADE.md](UPGRADE.md#from-2x-to-30).
+- Config file and key renamed `l3` → `loki` (`config/loki.php`, `config('loki.*')`; package source moved from
+  `src/l3config.php` to `config/loki.php`). A leftover `l3` config throws `LegacyConfigException` (maintenance
+  commands only warn). `LokiFake::fake()` overrides now apply as `loki.*`.
+- Removed the legacy publish tag alias `laravel-loki-logging` (use `loki-config`).
+- Requires PHP ^8.3 and `elgibor-solution/laravel-support` ^1.0.
+
+### Added
+- `php artisan loki:install [--force]`.
+- UPGRADE.md, PHPStan level 5 (`composer analyse`, baseline), README lint, Dependabot, CODEOWNERS; CI runs
+  PHP 8.3/8.4 × Laravel 12/13.
+
 ## [2.3.0] - 2026-12-26
 
 ### Added

@@ -6,11 +6,12 @@ Monolog handler that buffers Laravel log records to a file and pushes them to Gr
 
 ```bash
 composer require elgibor-solution/laravel-loki-logging
-php artisan vendor:publish --tag=loki-config   # optional; writes config/l3.php
+php artisan loki:install   # optional; publishes config/loki.php (tag loki-config), prints next steps; --force overwrites
 ```
 
-- Provider `ESolution\LaravelLokiLogging\L3ServiceProvider` is auto-discovered.
-- Publish tags: `loki-config` (standard); `laravel-loki-logging` (legacy alias, deprecated, removed next major).
+- Provider `ESolution\LaravelLokiLogging\L3ServiceProvider` is auto-discovered. Requires PHP ^8.3, Laravel 12/13 and
+  `elgibor-solution/laravel-support` ^1.0 (LegacyConfig, InstallsPackage).
+- Publish tag: `loki-config` (the 2.x alias `laravel-loki-logging` was removed in 3.0).
 - No migrations.
 - Add a channel in `config/logging.php`: `'loki' => ['driver' => 'monolog', 'handler' => \ESolution\LaravelLokiLogging\L3Logger::class]`,
   then use it via `LOG_CHANNEL` or a `stack`.
@@ -22,9 +23,10 @@ php artisan vendor:publish --tag=loki-config   # optional; writes config/l3.php
 
 - `ESolution\LaravelLokiLogging\L3Logger` — Monolog `HandlerInterface`. Appends one JSON line per record to
   `storage/logs/loki.log` (`L3ServiceProvider::LOG_LOCATION`). Pushes in-request when `batch_size` records are buffered,
-  and at shutdown when the request logged level >= ERROR. `L3Logger::enabled(): bool` is true when `l3.loki.server` is set.
+  and at shutdown when the request logged level >= ERROR. `L3Logger::enabled(): bool` is true when `loki.loki.server` is set.
 - `ESolution\LaravelLokiLogging\L3Persister` — artisan command `loki:persist`: reads and truncates the buffer, groups lines
   by label set, sends one POST to `<server>/loki/api/v1/push`. Returns success / failure exit code.
+- `ESolution\LaravelLokiLogging\Console\InstallCommand` — `loki:install [--force]` (idempotent publish + next steps).
 - `ESolution\LaravelLokiLogging\Testing\LokiFake` — test double for apps (see Testing in apps).
 - Constant `L3Logger::BACKOFF_KEY` = `l3:push-backoff` (cache key of the 60 s push backoff).
 
@@ -32,7 +34,8 @@ Routes: none.
 
 ## Config
 
-`config/l3.php` (config key `l3`, source `src/l3config.php`):
+`config/loki.php` (config key `loki`, source `config/loki.php`). A leftover `l3` key (an app `config/l3.php`) throws
+`LegacyConfigException` from `boot()` (`LegacyConfig::assertAbsent`; maintenance commands and `loki:install` only warn):
 
 | Key | Meaning |
 |---|---|
@@ -53,8 +56,8 @@ None. No webhooks or callbacks.
 
 ## Testing in apps
 
-- `LokiFake::fake(array $overrides = []): static` — sets `l3.loki.server` to `https://loki.fake` if empty, `l3.batch_size` to 1
-  (every record pushed at once), applies `$overrides` as `l3.*` config, forgets resolved log channels (so overrides apply even after the
+- `LokiFake::fake(array $overrides = []): static` — sets `loki.loki.server` to `https://loki.fake` if empty, `loki.batch_size` to 1
+  (every record pushed at once), applies `$overrides` as `loki.*` config, forgets resolved log channels (so overrides apply even after the
   channel was used), clears the buffer file and push backoff, and
   stubs only `POST <server>/loki/api/v1/push` with `Http::fake` (composes with your own `Http::fake`; register a
   catch-all `'*'` stub *after* `LokiFake::fake()` or it will answer the push first). Throws `LogicException`
@@ -75,7 +78,7 @@ use ESolution\LaravelLokiLogging\Testing\LokiFake;
 
 public function test_failed_payment_is_logged_to_loki(): void
 {
-    $loki = LokiFake::fake();               // stubs <l3.loki.server>/loki/api/v1/push, batch_size 1
+    $loki = LokiFake::fake();               // stubs <loki.loki.server>/loki/api/v1/push, batch_size 1
 
     $this->postJson('/api/payments/123/fail')->assertOk();
 
@@ -85,7 +88,7 @@ public function test_failed_payment_is_logged_to_loki(): void
 }
 ```
 
-Without the fake, leave `l3.loki.server` empty in tests: the handler is then a no-op.
+Without the fake, leave `loki.loki.server` empty in tests: the handler is then a no-op.
 
 ## Invariants (do not break)
 
@@ -103,11 +106,8 @@ Without the fake, leave `l3.loki.server` empty in tests: the handler is then a n
 
 - Default branch `master`.
 - `composer install`, `composer test` (PHPUnit + Orchestra Testbench). Tests in `tests/`.
-- `composer validate --strict`, `composer audit`.
-- CI (`.github/workflows/ci.yml`): PHP 8.3/Laravel 12, PHP 8.4/Laravel 13.
+- `composer validate --strict`, `composer audit`, `composer analyse` (PHPStan level 5 + `phpstan-baseline.neon`).
+- CI (`.github/workflows/ci.yml`): PHP 8.3/8.4 × Laravel 12/13; the 8.4/13 cell also runs `composer analyse` and
+  `vendor/bin/esol-lint readme README.md`. No HTTP routes, so no OpenAPI spec.
+- Breaking changes: next major + a section in UPGRADE.md (README "Upgrading" links to it).
 - CHANGELOG.md (Keep a Changelog) entry per release; SemVer; git tags without prefix (`2.1.0`).
-
-### Planned (next major)
-
-- Rename config file/key `l3` to `loki` (and `src/l3config.php` accordingly).
-- Remove the legacy `laravel-loki-logging` publish tag.
