@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-26
+
+### Added
+- `ESolution\LaravelLokiLogging\Testing\LokiFake` for app tests: `LokiFake::fake()` stubs the Loki push endpoint via `Http::fake` (real handler and `loki:persist` run), `failNext()`, `assertLogged(level, fn)`, `assertNotLogged()`, `assertNothingPushed()`, `logged()`. Refuses to run outside tests (it deletes the buffer file) and forgets resolved log channels so `l3.*` overrides apply.
+
 ## [2.2.1] - 2026-12-26
 
 ### Changed

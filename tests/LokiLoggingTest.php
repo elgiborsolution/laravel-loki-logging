@@ -4,6 +4,7 @@ namespace ESolution\LaravelLokiLogging\Tests;
 
 use ESolution\LaravelLokiLogging\L3Logger;
 use ESolution\LaravelLokiLogging\L3ServiceProvider;
+use ESolution\LaravelLokiLogging\Testing\LokiFake;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -267,5 +268,91 @@ class LokiLoggingTest extends TestCase
 
         Http::assertSentCount(1); // process flag still stops the second push
         $this->errorLog();
+    }
+
+    public function test_fake_captures_pushed_lines_through_the_real_handler(): void
+    {
+        $loki = LokiFake::fake(['label_keys' => ['tenant']]);
+        $loki->assertNothingPushed();
+
+        Log::channel('loki')->warning('Order paid', ['tenant' => 'acme', 'id' => 7]);
+
+        $loki->assertLogged('warning', fn ($message, $context, $entry) => $message === 'Order paid'
+            && $context === ['id' => 7]
+            && $entry['labels'] === ['application' => 'testapp', 'tenant' => 'acme', 'type' => 'WARNING']);
+        $loki->assertNotLogged('error');
+        $loki->assertNotLogged('warning', fn ($message) => $message === 'other');
+        Http::assertSent(fn (Request $r) => $r->url() === 'https://loki.test/loki/api/v1/push'
+            && $r->hasHeader('Authorization', 'Basic ' . base64_encode('loki-user:s3cret-pass')));
+    }
+
+    public function test_fake_failed_push_is_not_logged_until_persist_retries(): void
+    {
+        $loki = LokiFake::fake()->failNext(503);
+
+        Log::channel('loki')->error('db down');
+
+        $loki->assertNotLogged('error');
+        $this->assertStringContainsString('db down', file_get_contents($this->buffer()));
+
+        $this->assertSame(0, Artisan::call('loki:persist'));
+        $loki->assertLogged('error', fn ($message) => $message === 'db down');
+        $this->errorLog();
+    }
+
+    public function test_fake_client_error_and_exception_drop_or_keep_lines(): void
+    {
+        $loki = LokiFake::fake(['batch_size' => 100])
+            ->failNext(400)
+            ->failNext(new ConnectionException('down'));
+
+        Log::channel('loki')->info('rejected');
+        $this->assertSame(1, Artisan::call('loki:persist')); // 400: dropped
+        Log::channel('loki')->info('kept');
+        $this->assertSame(1, Artisan::call('loki:persist')); // exception: rebuffered
+        $this->assertSame(0, Artisan::call('loki:persist'));
+
+        $this->assertSame(['kept'], array_column($loki->logged(), 'message'));
+    }
+
+    public function test_fake_enables_handler_and_composes_with_app_http_fakes(): void
+    {
+        config(['l3.loki.server' => null]);
+        $loki = LokiFake::fake();
+        Http::fake(['api.example.com/*' => Http::response(['ok' => true])]);
+
+        $this->assertTrue(Http::get('https://api.example.com/x')->json('ok'));
+        Log::channel('loki')->info('hello');
+
+        $loki->assertLogged('info', fn ($message) => $message === 'hello');
+        $this->assertSame(LokiFake::SERVER, config('l3.loki.server'));
+    }
+
+    public function test_fake_refuses_to_run_outside_tests_and_keeps_the_buffer(): void
+    {
+        Log::channel('loki')->info('precious');
+        $before = file_get_contents($this->buffer());
+        $this->app['env'] = 'production';
+
+        try {
+            LokiFake::fake();
+            $this->fail('LokiFake::fake() ran outside tests');
+        } catch (\LogicException) {
+        } finally {
+            $this->app['env'] = 'testing';
+        }
+
+        $this->assertSame($before, file_get_contents($this->buffer()));
+    }
+
+    public function test_fake_overrides_apply_to_an_already_resolved_channel(): void
+    {
+        Log::channel('loki')->info('before fake');
+
+        $loki = LokiFake::fake(['label_keys' => ['tenant']]);
+        Log::channel('loki')->info('after fake', ['tenant' => 'acme']);
+
+        $loki->assertLogged('info', fn ($message, $context, $entry) => $message === 'after fake'
+            && $context === [] && $entry['labels']['tenant'] === 'acme');
     }
 }
