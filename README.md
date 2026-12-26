@@ -11,7 +11,7 @@ Loki in one request. When a request logs something at ERROR or above, the buffer
 request (shutdown function).
 
 ## Installation
-Requires PHP 8.3+, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.0 (installed as a dependency).
+Requires PHP 8.3+, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.1 (installed as a dependency).
 
 1. `composer require elgibor-solution/laravel-loki-logging`
 2. `php artisan loki:install` publishes `config/loki.php` (tag `loki-config`; existing file kept unless `--force`)

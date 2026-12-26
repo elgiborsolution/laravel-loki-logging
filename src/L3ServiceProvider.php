@@ -28,5 +28,8 @@ class L3ServiceProvider extends ServiceProvider
     public function register()
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/loki.php', 'loki');
+
+        // Stale config only warns while our own install command runs (the legacy key `l3` is what assertAbsent() checks); everything else throws.
+        LegacyConfig::installCommand('l3', 'loki:install');
     }
 }

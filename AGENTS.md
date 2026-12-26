@@ -10,7 +10,7 @@ php artisan loki:install   # optional; publishes config/loki.php (tag loki-confi
 ```
 
 - Provider `ESolution\LaravelLokiLogging\L3ServiceProvider` is auto-discovered. Requires PHP ^8.3, Laravel 12/13 and
-  `elgibor-solution/laravel-support` ^1.0 (LegacyConfig, InstallsPackage).
+  `elgibor-solution/laravel-support` ^1.1 (LegacyConfig, InstallsPackage).
 - Publish tag: `loki-config` (the 2.x alias `laravel-loki-logging` was removed in 3.0).
 - No migrations.
 - Add a channel in `config/logging.php`: `'loki' => ['driver' => 'monolog', 'handler' => \ESolution\LaravelLokiLogging\L3Logger::class]`,

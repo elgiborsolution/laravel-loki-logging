@@ -89,4 +89,21 @@ class UpgradeTest extends TestCase
             File::delete($target);
         }
     }
+
+    public function test_only_this_packages_install_command_warns(): void
+    {
+        config(['l3' => ['loki' => ['server' => 'https://loki.example']]]);
+
+        foreach (['passport:install', 'chatwoot:install', 'migrate'] as $command) {
+            try {
+                $this->bootProviderAgain(console: true, command: $command);
+                $this->fail("expected LegacyConfigException in {$command}");
+            } catch (LegacyConfigException) {
+            }
+        }
+
+        Log::spy();
+        $this->bootProviderAgain(console: true, command: 'loki:install');
+        Log::shouldHaveReceived('warning')->once();
+    }
 }
